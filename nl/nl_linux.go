@@ -603,6 +603,7 @@ func (req *NetlinkRequest) executeIter(sockType int, resType uint16, f func(msg 
 		if err != nil {
 			return err
 		}
+		defer s.Close()
 
 		if err := s.SetSendTimeout(&SocketTimeoutTv); err != nil {
 			return err
@@ -614,8 +615,6 @@ func (req *NetlinkRequest) executeIter(sockType int, resType uint16, f func(msg 
 			// ignore error, it's non-critical
 			_ = s.SetExtAck(true)
 		}
-
-		defer s.Close()
 	} else {
 		s.Lock()
 		defer s.Unlock()
@@ -751,21 +750,8 @@ type NetlinkSocket struct {
 // getNetlinkSocket opens a new non-blocking netlink socket for protocol, binds it and enables
 // extended ACK reporting when EnableErrorMessageReporting is set.
 func getNetlinkSocket(protocol int) (*NetlinkSocket, error) {
-	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC, protocol)
+	s, err := Subscribe(protocol)
 	if err != nil {
-		return nil, err
-	}
-	err = unix.SetNonblock(fd, true)
-	if err != nil {
-		return nil, err
-	}
-	s := &NetlinkSocket{
-		fd:   int32(fd),
-		file: os.NewFile(uintptr(fd), "netlink"),
-	}
-	s.lsa.Family = unix.AF_NETLINK
-	if err := unix.Bind(fd, &s.lsa); err != nil {
-		unix.Close(fd)
 		return nil, err
 	}
 
@@ -879,30 +865,26 @@ func executeInNetns(newNs, curNs netns.NsHandle) (func(), error) {
 // Returns the netlink socket on which Receive() method can be called
 // to retrieve the messages from the kernel.
 func Subscribe(protocol int, groups ...uint) (*NetlinkSocket, error) {
-	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC, protocol)
+	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, protocol)
 	if err != nil {
 		return nil, err
 	}
-	err = unix.SetNonblock(fd, true)
-	if err != nil {
-		return nil, err
-	}
-	s := &NetlinkSocket{
-		fd:   int32(fd),
-		file: os.NewFile(uintptr(fd), "netlink"),
-	}
-	s.lsa.Family = unix.AF_NETLINK
 
+	lsa := unix.SockaddrNetlink{Family: unix.AF_NETLINK}
 	for _, g := range groups {
-		s.lsa.Groups |= (1 << (g - 1))
+		lsa.Groups |= (1 << (g - 1))
 	}
 
-	if err := unix.Bind(fd, &s.lsa); err != nil {
+	if err := unix.Bind(fd, &lsa); err != nil {
 		unix.Close(fd)
 		return nil, err
 	}
 
-	return s, nil
+	return &NetlinkSocket{
+		fd:   int32(fd),
+		file: os.NewFile(uintptr(fd), "netlink"),
+		lsa:  lsa,
+	}, nil
 }
 
 // SubscribeAt works like Subscribe plus let's the caller choose the network
