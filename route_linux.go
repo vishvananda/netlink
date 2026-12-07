@@ -520,7 +520,10 @@ type BpfEncap struct {
 // SetProg adds a bpf function to the route via netlink RTA_ENCAP. The fd must be a bpf
 // program loaded with bpf(type=BPF_PROG_TYPE_LWT_*) matching the direction the program should
 // be applied to (LWT_BPF_IN, LWT_BPF_OUT, LWT_BPF_XMIT).
-func (e *BpfEncap) SetProg(mode, progFd int, progName string) error {
+// An optional progId is helpful to prevent issue caused by same FD after
+// restarting process for the same bpf program name. The id should be the bpf
+// program's ID, that won't be same as the ID of existing lwt bpf programs.
+func (e *BpfEncap) SetProg(mode, progFd int, progName string, progId ...uint32) error {
 	if progFd <= 0 {
 		return fmt.Errorf("lwt bpf SetProg: invalid fd")
 	}
@@ -528,7 +531,11 @@ func (e *BpfEncap) SetProg(mode, progFd int, progName string) error {
 		return fmt.Errorf("lwt bpf SetProg:invalid mode")
 	}
 	e.progs[mode].progFd = progFd
-	e.progs[mode].progName = fmt.Sprintf("%s[fd:%d]", progName, progFd)
+	if len(progId) == 0 {
+		e.progs[mode].progName = fmt.Sprintf("%s[fd:%d]", progName, progFd)
+	} else {
+		e.progs[mode].progName = fmt.Sprintf("%s[fd:%d,id:%d]", progName, progFd, progId[0])
+	}
 	return nil
 }
 
