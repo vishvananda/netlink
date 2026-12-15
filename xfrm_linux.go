@@ -1,10 +1,40 @@
 package netlink
 
 import (
+	"encoding/binary"
 	"fmt"
 
 	"golang.org/x/sys/unix"
 )
+
+const (
+	XFRM_OFFLOAD_INBOUND = 2
+	XFRM_OFFLOAD_PACKET  = 4
+)
+
+type XfrmOffload struct {
+	Ifindex int
+	Flags   uint8
+}
+
+func (offload XfrmOffload) MarshalBinary() ([]byte, error) {
+	if offload.Ifindex <= 0 || offload.Ifindex > 0x7fffffff {
+		return nil, fmt.Errorf("invalid XFRM offload interface %d", offload.Ifindex)
+	}
+	data := make([]byte, 8)
+	binary.NativeEndian.PutUint32(data, uint32(offload.Ifindex))
+	data[4] = offload.Flags
+	return data, nil
+}
+
+func (offload *XfrmOffload) UnmarshalBinary(data []byte) error {
+	if len(data) != 8 {
+		return fmt.Errorf("invalid XFRMA_OFFLOAD_DEV length %d", len(data))
+	}
+	offload.Ifindex = int(int32(binary.NativeEndian.Uint32(data)))
+	offload.Flags = data[4]
+	return nil
+}
 
 // Proto is an enum representing an ipsec protocol.
 type Proto uint8
