@@ -273,10 +273,13 @@ func testLinkAddDel(t *testing.T, link Link) {
 		}
 	}
 
-	if _, ok := link.(*Vti); ok {
-		_, ok := result.(*Vti)
+	if vti, ok := link.(*Vti); ok {
+		other, ok := result.(*Vti)
 		if !ok {
 			t.Fatal("Result of create is not a vti")
+		}
+		if vti.Link != other.Link {
+			t.Fatal("Vti.Link doesn't match")
 		}
 	}
 
@@ -335,6 +338,9 @@ func testLinkAddDel(t *testing.T, link Link) {
 		if iptun.FlowBased != other.FlowBased {
 			t.Fatal("Iptun.FlowBased doesn't match")
 		}
+		if iptun.Link != other.Link {
+			t.Fatal("Iptun.Link doesn't match")
+		}
 	}
 
 	if ip6tnl, ok := link.(*Ip6tnl); ok {
@@ -345,13 +351,18 @@ func testLinkAddDel(t *testing.T, link Link) {
 		if ip6tnl.FlowBased != other.FlowBased {
 			t.Fatal("Ip6tnl.FlowBased doesn't match")
 		}
-
+		if ip6tnl.Link != other.Link {
+			t.Fatal("Ip6tnl.Link doesn't match")
+		}
 	}
 
-	if _, ok := link.(*Sittun); ok {
-		_, ok := result.(*Sittun)
+	if sittun, ok := link.(*Sittun); ok {
+		other, ok := result.(*Sittun)
 		if !ok {
 			t.Fatal("Result of create is not a sittun")
+		}
+		if sittun.Link != other.Link {
+			t.Fatal("Sittun.Link doesn't match")
 		}
 	}
 
@@ -2996,6 +3007,90 @@ func TestLinkAddDelVti(t *testing.T) {
 		OKey:      0x101,
 		Local:     net.IPv6loopback,
 		Remote:    net.IPv6loopback})
+}
+
+func TestLinkAddDelTunnelLink(t *testing.T) {
+	minKernelRequired(t, 4, 9)
+	t.Cleanup(setUpNetlinkTest(t))
+
+	parent := &Dummy{LinkAttrs{Name: "foo"}}
+	if err := LinkAdd(parent); err != nil {
+		t.Fatal(err)
+	}
+	index := uint32(parent.Attrs().Index)
+
+	testLinkAddDel(t, &Iptun{
+		LinkAttrs: LinkAttrs{Name: "iptunbar", ParentIndex: parent.Attrs().Index},
+		Link:      index,
+		Local:     net.IPv4(127, 0, 0, 1),
+		Remote:    net.IPv4(127, 0, 0, 2)})
+
+	testLinkAddDel(t, &Ip6tnl{
+		LinkAttrs: LinkAttrs{Name: "ip6tnlbar", ParentIndex: parent.Attrs().Index},
+		Link:      index,
+		Local:     net.ParseIP("2001:db8::100"),
+		Remote:    net.ParseIP("2001:db8::200")})
+
+	testLinkAddDel(t, &Sittun{
+		LinkAttrs: LinkAttrs{Name: "sittunbar", ParentIndex: parent.Attrs().Index},
+		Link:      index,
+		Local:     net.IPv4(127, 0, 0, 1),
+		Remote:    net.IPv4(127, 0, 0, 2)})
+
+	testLinkAddDel(t, &Vti{
+		LinkAttrs: LinkAttrs{Name: "vtibar4", ParentIndex: parent.Attrs().Index},
+		Link:      index,
+		IKey:      0x101,
+		OKey:      0x101,
+		Local:     net.IPv4(127, 0, 0, 1),
+		Remote:    net.IPv4(127, 0, 0, 2)})
+
+	testLinkAddDel(t, &Vti{
+		LinkAttrs: LinkAttrs{Name: "vtibar6", ParentIndex: parent.Attrs().Index},
+		Link:      index,
+		IKey:      0x101,
+		OKey:      0x101,
+		Local:     net.ParseIP("2001:db8::100"),
+		Remote:    net.ParseIP("2001:db8::200")})
+}
+
+func TestParseTunnelDataLink(t *testing.T) {
+	const index = 42
+
+	parse := func(attrType int) []syscall.NetlinkRouteAttr {
+		t.Helper()
+		data := nl.NewRtAttr(nl.IFLA_INFO_DATA, nil)
+		data.AddRtAttr(attrType, nl.Uint32Attr(index))
+		attrs, err := nl.ParseRouteAttr(data.Serialize()[unix.SizeofRtAttr:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return attrs
+	}
+
+	iptun := &Iptun{}
+	parseIptunData(iptun, parse(nl.IFLA_IPTUN_LINK))
+	if iptun.Link != index {
+		t.Errorf("Iptun.Link = %d, want %d", iptun.Link, index)
+	}
+
+	ip6tnl := &Ip6tnl{}
+	parseIp6tnlData(ip6tnl, parse(nl.IFLA_IPTUN_LINK))
+	if ip6tnl.Link != index {
+		t.Errorf("Ip6tnl.Link = %d, want %d", ip6tnl.Link, index)
+	}
+
+	sittun := &Sittun{}
+	parseSittunData(sittun, parse(nl.IFLA_IPTUN_LINK))
+	if sittun.Link != index {
+		t.Errorf("Sittun.Link = %d, want %d", sittun.Link, index)
+	}
+
+	vti := &Vti{}
+	parseVtiData(vti, parse(nl.IFLA_VTI_LINK))
+	if vti.Link != index {
+		t.Errorf("Vti.Link = %d, want %d", vti.Link, index)
+	}
 }
 
 func TestLinkSetGSOMaxSize(t *testing.T) {
