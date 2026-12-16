@@ -131,7 +131,7 @@ type NetlinkRequestData interface {
 
 const (
 	PROC_CN_MCAST_LISTEN = 1
-	PROC_CN_MCAST_IGNORE
+	PROC_CN_MCAST_IGNORE = 2
 )
 
 type CbID struct {
