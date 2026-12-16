@@ -2970,6 +2970,27 @@ func TestLinkAddDelIp6tnlFlowbased(t *testing.T) {
 	})
 }
 
+func TestIP6TunnelFlagValues(t *testing.T) {
+	// Values from include/uapi/linux/ip6_tunnel.h.
+	for _, tc := range []struct {
+		name string
+		got  IP6TunnelFlag
+		want IP6TunnelFlag
+	}{
+		{"IP6_TNL_F_IGN_ENCAP_LIMIT", IP6_TNL_F_IGN_ENCAP_LIMIT, 0x1},
+		{"IP6_TNL_F_USE_ORIG_TCLASS", IP6_TNL_F_USE_ORIG_TCLASS, 0x2},
+		{"IP6_TNL_F_USE_ORIG_FLOWLABEL", IP6_TNL_F_USE_ORIG_FLOWLABEL, 0x4},
+		{"IP6_TNL_F_MIP6_DEV", IP6_TNL_F_MIP6_DEV, 0x8},
+		{"IP6_TNL_F_RCV_DSCP_COPY", IP6_TNL_F_RCV_DSCP_COPY, 0x10},
+		{"IP6_TNL_F_USE_ORIG_FWMARK", IP6_TNL_F_USE_ORIG_FWMARK, 0x20},
+		{"IP6_TNL_F_ALLOW_LOCAL_REMOTE", IP6_TNL_F_ALLOW_LOCAL_REMOTE, 0x40},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s = %#x, want %#x", tc.name, tc.got, tc.want)
+		}
+	}
+}
+
 func TestLinkAddDelSittun(t *testing.T) {
 	t.Cleanup(setUpNetlinkTest(t))
 
