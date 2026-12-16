@@ -453,6 +453,10 @@ func compareGeneve(t *testing.T, expected, actual *Geneve) {
 		t.Fatal("Geneve.InnerProtoInherit doesn't match")
 	}
 
+	if actual.Df != expected.Df {
+		t.Fatalf("Geneve.Df doesn't match: %d %d", actual.Df, expected.Df)
+	}
+
 	if expected.PortLow > 0 || expected.PortHigh > 0 {
 		if actual.PortLow != expected.PortLow {
 			t.Fatal("Geneve.PortLow doesn't match")
@@ -823,6 +827,40 @@ func TestLinkAddDelGeneve(t *testing.T) {
 		LinkAttrs: LinkAttrs{Name: "foo6", EncapType: "geneve"},
 		ID:        0x1000,
 		Remote:    net.ParseIP("2001:db8:ef33::2")})
+}
+
+func TestLinkAddDelGeneveDf(t *testing.T) {
+	minKernelRequired(t, 5, 0)
+	t.Cleanup(setUpNetlinkTest(t))
+
+	testLinkAddDel(t, &Geneve{
+		LinkAttrs: LinkAttrs{Name: "foo4", EncapType: "geneve"},
+		ID:        0x1000,
+		Remote:    net.IPv4(127, 0, 0, 1),
+		Df:        GENEVE_DF_SET})
+
+	testLinkAddDel(t, &Geneve{
+		LinkAttrs: LinkAttrs{Name: "foo6", EncapType: "geneve"},
+		ID:        0x1000,
+		Remote:    net.ParseIP("2001:db8:ef33::2"),
+		Df:        GENEVE_DF_INHERIT})
+}
+
+func TestParseGeneveDataDf(t *testing.T) {
+	for _, df := range []GeneveDf{GENEVE_DF_UNSET, GENEVE_DF_SET, GENEVE_DF_INHERIT} {
+		data := nl.NewRtAttr(nl.IFLA_INFO_DATA, nil)
+		data.AddRtAttr(nl.IFLA_GENEVE_DF, nl.Uint8Attr(uint8(df)))
+		attrs, err := nl.ParseRouteAttr(data.Serialize()[unix.SizeofRtAttr:])
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		geneve := &Geneve{Df: GENEVE_DF_MAX}
+		parseGeneveData(geneve, attrs)
+		if geneve.Df != df {
+			t.Errorf("Geneve.Df = %d, want %d", geneve.Df, df)
+		}
+	}
 }
 
 func TestLinkAddDelGeneveFlowBased(t *testing.T) {
