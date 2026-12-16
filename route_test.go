@@ -4,6 +4,7 @@
 package netlink
 
 import (
+	"errors"
 	"net"
 	"runtime"
 	"strconv"
@@ -719,6 +720,37 @@ func TestRouteSubscribeWithOptions(t *testing.T) {
 
 	if !expectRouteUpdate(ch, unix.RTM_NEWROUTE, unix.NLM_F_EXCL|unix.NLM_F_CREATE, dst.IP) {
 		t.Fatal("Add update not received as expected")
+	}
+}
+
+func TestRouteSubscribeErrorIsWrapped(t *testing.T) {
+	t.Cleanup(setUpNetlinkTest(t))
+
+	ch := make(chan RouteUpdate)
+	done := make(chan struct{})
+	defer close(done)
+	errCh := make(chan error, 1)
+
+	timeout := unix.NsecToTimeval((10 * time.Millisecond).Nanoseconds())
+	if err := RouteSubscribeWithOptions(ch, done, RouteSubscribeOptions{
+		ReceiveTimeout: &timeout,
+		ErrorCallback: func(err error) {
+			select {
+			case errCh <- err:
+			default:
+			}
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, unix.EAGAIN) {
+			t.Fatalf("expected error wrapping EAGAIN, got: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the receive error")
 	}
 }
 
