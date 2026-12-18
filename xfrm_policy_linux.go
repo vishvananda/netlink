@@ -80,6 +80,7 @@ func (t XfrmPolicyTmpl) String() string {
 // and has a list of XfrmPolicyTmpls representing the base addresses of
 // the policy.
 type XfrmPolicy struct {
+	Offload  *XfrmOffload
 	Dst      *net.IPNet
 	Src      *net.IPNet
 	Proto    Proto
@@ -164,6 +165,16 @@ func (h *Handle) xfrmPolicyAddOrUpdate(policy *XfrmPolicy, nlProto int) error {
 	msg.Lft.HardPacketLimit = nl.XFRM_INF
 	req.AddData(msg)
 
+	if policy.Offload != nil {
+		offload := *policy.Offload
+		// Linux reports the inbound flag on reads but rejects it on policy writes.
+		offload.Flags &^= XFRM_OFFLOAD_INBOUND
+		data, err := offload.MarshalBinary()
+		if err != nil {
+			return err
+		}
+		req.AddData(nl.NewRtAttr(nl.XFRMA_OFFLOAD_DEV, data))
+	}
 	tmplData := make([]byte, nl.SizeofXfrmUserTmpl*len(policy.Tmpls))
 	for i, tmpl := range policy.Tmpls {
 		start := i * nl.SizeofXfrmUserTmpl
@@ -343,6 +354,11 @@ func parseXfrmPolicy(m []byte, family int) (*XfrmPolicy, error) {
 
 	for _, attr := range attrs {
 		switch attr.Attr.Type {
+		case nl.XFRMA_OFFLOAD_DEV:
+			policy.Offload = new(XfrmOffload)
+			if err := policy.Offload.UnmarshalBinary(attr.Value); err != nil {
+				return nil, err
+			}
 		case nl.XFRMA_TMPL:
 			max := len(attr.Value)
 			for i := 0; i < max; i += nl.SizeofXfrmUserTmpl {

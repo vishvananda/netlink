@@ -102,6 +102,7 @@ func (r XfrmReplayState) String() string {
 // XfrmState represents the state of an ipsec policy. It optionally
 // contains an XfrmStateAlgo for encryption and one for authentication.
 type XfrmState struct {
+	Offload       *XfrmOffload
 	Dst           net.IP
 	Src           net.IP
 	Proto         Proto
@@ -275,7 +276,7 @@ func (h *Handle) xfrmStateAddOrUpdate(state *XfrmState, nlProto int) error {
 	msg := xfrmUsersaInfoFromXfrmState(state)
 
 	if state.ESN {
-		if state.ReplayWindow == 0 {
+		if state.ReplayWindow == 0 && state.SADir != XFRM_SA_DIR_OUT {
 			return fmt.Errorf("ESN flag set without ReplayWindow")
 		}
 		msg.Flags |= nl.XFRM_STATE_ESN
@@ -339,6 +340,13 @@ func (h *Handle) xfrmStateAddOrUpdate(state *XfrmState, nlProto int) error {
 		req.AddData(out)
 	}
 
+	if state.Offload != nil {
+		data, err := state.Offload.MarshalBinary()
+		if err != nil {
+			return err
+		}
+		req.AddData(nl.NewRtAttr(nl.XFRMA_OFFLOAD_DEV, data))
+	}
 	if state.SADir != 0 {
 		saDir := nl.NewRtAttr(nl.XFRMA_SA_DIR, nl.Uint8Attr(uint8(state.SADir)))
 		req.AddData(saDir)
@@ -508,6 +516,7 @@ func xfrmStateFromXfrmUsersaInfo(msg *nl.XfrmUsersaInfo) *XfrmState {
 	state.Spi = int(nl.Swap32(msg.Id.Spi))
 	state.Reqid = int(msg.Reqid)
 	state.ReplayWindow = int(msg.ReplayWindow)
+	state.ESN = msg.Flags&nl.XFRM_STATE_ESN != 0
 	lftToLimits(&msg.Lft, &state.Limits)
 	curToStats(&msg.Curlft, &msg.Stats, &state.Statistics)
 	state.Selector = &XfrmPolicy{
@@ -597,6 +606,16 @@ func parseXfrmState(m []byte, family int) (*XfrmState, error) {
 			if state.OutputMark.Mask == 0xffffffff {
 				state.OutputMark.Mask = 0
 			}
+		case nl.XFRMA_OFFLOAD_DEV:
+			state.Offload = new(XfrmOffload)
+			if err := state.Offload.UnmarshalBinary(attr.Value); err != nil {
+				return nil, err
+			}
+		case nl.XFRMA_REPLAY_ESN_VAL:
+			if len(attr.Value) < nl.SizeofXfrmReplayStateEsn {
+				return nil, fmt.Errorf("short XFRMA_REPLAY_ESN_VAL")
+			}
+			state.ReplayWindow = int(native.Uint32(attr.Value[20:24]))
 		case nl.XFRMA_SA_DIR:
 			state.SADir = SADir(attr.Value[0])
 		case nl.XFRMA_IF_ID:
