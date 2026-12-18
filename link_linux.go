@@ -3728,6 +3728,8 @@ func parseIptunData(link Link, data []syscall.NetlinkRouteAttr) {
 	iptun := link.(*Iptun)
 	for _, datum := range data {
 		switch datum.Attr.Type {
+		case nl.IFLA_IPTUN_LINK:
+			iptun.Link = native.Uint32(datum.Value[0:4])
 		case nl.IFLA_IPTUN_LOCAL:
 			iptun.Local = net.IP(datum.Value[0:4])
 		case nl.IFLA_IPTUN_REMOTE:
@@ -3793,6 +3795,8 @@ func parseIp6tnlData(link Link, data []syscall.NetlinkRouteAttr) {
 	ip6tnl := link.(*Ip6tnl)
 	for _, datum := range data {
 		switch datum.Attr.Type {
+		case nl.IFLA_IPTUN_LINK:
+			ip6tnl.Link = native.Uint32(datum.Value[0:4])
 		case nl.IFLA_IPTUN_LOCAL:
 			ip6tnl.Local = net.IP(datum.Value[:16])
 		case nl.IFLA_IPTUN_REMOTE:
@@ -3859,6 +3863,8 @@ func parseSittunData(link Link, data []syscall.NetlinkRouteAttr) {
 	sittun := link.(*Sittun)
 	for _, datum := range data {
 		switch datum.Attr.Type {
+		case nl.IFLA_IPTUN_LINK:
+			sittun.Link = native.Uint32(datum.Value[0:4])
 		case nl.IFLA_IPTUN_LOCAL:
 			sittun.Local = net.IP(datum.Value[0:4])
 		case nl.IFLA_IPTUN_REMOTE:
@@ -3923,6 +3929,8 @@ func parseVtiData(link Link, data []syscall.NetlinkRouteAttr) {
 	vti := link.(*Vti)
 	for _, datum := range data {
 		switch datum.Attr.Type {
+		case nl.IFLA_VTI_LINK:
+			vti.Link = native.Uint32(datum.Value[0:4])
 		case nl.IFLA_VTI_LOCAL:
 			vti.Local = net.IP(datum.Value)
 		case nl.IFLA_VTI_REMOTE:
