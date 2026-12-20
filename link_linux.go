@@ -3446,6 +3446,8 @@ func parseGeneveData(link Link, data []syscall.NetlinkRouteAttr) {
 			geneve.FlowBased = true
 		case nl.IFLA_GENEVE_INNER_PROTO_INHERIT:
 			geneve.InnerProtoInherit = true
+		case nl.IFLA_GENEVE_DF:
+			geneve.Df = GeneveDf(datum.Value[0])
 		case nl.IFLA_GENEVE_PORT_RANGE:
 			buf := bytes.NewBuffer(datum.Value[0:4])
 			var pr genevePortRange
