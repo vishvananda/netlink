@@ -254,6 +254,21 @@ func TestCnMsgOpDeserializeSerialize(t *testing.T) {
 	testDeserializeSerialize(t, orig, safemsg, msg)
 }
 
+func TestProcCnMcastOps(t *testing.T) {
+	// enum proc_cn_mcast_op in include/uapi/linux/cn_proc.h.
+	if PROC_CN_MCAST_LISTEN != 1 {
+		t.Errorf("PROC_CN_MCAST_LISTEN = %d, want 1", PROC_CN_MCAST_LISTEN)
+	}
+	if PROC_CN_MCAST_IGNORE != 2 {
+		t.Errorf("PROC_CN_MCAST_IGNORE = %d, want 2", PROC_CN_MCAST_IGNORE)
+	}
+
+	msg := NewCnMsg(0, 0, PROC_CN_MCAST_IGNORE)
+	if msg.Op != 2 {
+		t.Errorf("NewCnMsg(..., PROC_CN_MCAST_IGNORE).Op = %d, want 2", msg.Op)
+	}
+}
+
 func TestParseRouteAttrAsMap(t *testing.T) {
 	attr1 := NewRtAttr(0x1, ZeroTerminated("foo"))
 	attr2 := NewRtAttr(0x2, ZeroTerminated("bar"))
