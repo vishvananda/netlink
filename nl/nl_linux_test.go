@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"reflect"
+	"syscall"
 	"testing"
 	"time"
 
@@ -273,5 +274,72 @@ func TestParseRouteAttrAsMap(t *testing.T) {
 	attr, ok = attrs[0x2]
 	if !ok || BytesToString(attr.Value) != "bar" {
 		t.Error("missing/incorrect \"bar\" attribute")
+	}
+}
+
+// errorReply lays out an NLMSG_ERROR payload: the errno, the echoed request
+// header claiming reqLen bytes, echoed request bytes, then any attributes.
+func errorReply(errno syscall.Errno, reqLen uint32, echoed []byte, attrs ...[]byte) []byte {
+	native := NativeEndian()
+	data := make([]byte, 4+syscall.SizeofNlMsghdr)
+	native.PutUint32(data[0:4], uint32(-int32(errno)))
+	native.PutUint32(data[4:8], reqLen)
+	data = append(data, echoed...)
+	for _, attr := range attrs {
+		data = append(data, attr...)
+	}
+	return data
+}
+
+func messageAttr(msg string) []byte {
+	value := append([]byte(msg), 0)
+	attr := make([]byte, rtaAlignOf(syscall.SizeofRtAttr+len(value)))
+	native := NativeEndian()
+	native.PutUint16(attr[0:2], uint16(syscall.SizeofRtAttr+len(value)))
+	native.PutUint16(attr[2:4], NLMSGERR_ATTR_MSG)
+	copy(attr[syscall.SizeofRtAttr:], value)
+	return attr
+}
+
+func TestReplyError(t *testing.T) {
+	errorHeader := func(flags uint16) syscall.NlMsghdr {
+		return syscall.NlMsghdr{Type: unix.NLMSG_ERROR, Flags: flags}
+	}
+	request := make([]byte, 32) // the body of a 48-byte request
+
+	for _, tc := range []struct {
+		name   string
+		header syscall.NlMsghdr
+		data   []byte
+		want   string
+	}{
+		{"ack", errorHeader(0), errorReply(0, 48, request), ""},
+		{"full echo", errorHeader(0), errorReply(unix.EOPNOTSUPP, 48, request), "operation not supported"},
+		{
+			"full echo with message", errorHeader(unix.NLM_F_ACK_TLVS),
+			errorReply(unix.EINVAL, 48, request, messageAttr("Nexthop device is not up")), "invalid argument: Nexthop device is not up",
+		},
+		{
+			"capped with message", errorHeader(unix.NLM_F_CAPPED | unix.NLM_F_ACK_TLVS),
+			errorReply(unix.EINVAL, 48, nil, messageAttr("Nexthop device is not up")), "invalid argument: Nexthop device is not up",
+		},
+		// gVisor echoes only the request header but neither sets NLM_F_CAPPED
+		// nor shortens the header's length.
+		{"header-only echo without NLM_F_CAPPED", errorHeader(0), errorReply(unix.EOPNOTSUPP, 48, nil), "operation not supported"},
+		{"attribute longer than the reply", errorHeader(unix.NLM_F_CAPPED | unix.NLM_F_ACK_TLVS),
+			append(errorReply(unix.EINVAL, 48, nil), messageAttr("Nexthop device is not up")[:6]...), "invalid argument"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := replyError(tc.header, tc.data)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("replyError() = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("replyError() = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }
