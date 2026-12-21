@@ -662,45 +662,10 @@ done:
 					break done
 				}
 
-				native := NativeEndian()
-				errno := int32(native.Uint32(m.Data[0:4]))
-				if errno == 0 {
-					break done
+				if err := replyError(m.Header, m.Data); err != nil {
+					return err
 				}
-				var err error
-				err = syscall.Errno(-errno)
-
-				unreadData := m.Data[4:]
-
-				if m.Header.Type == unix.NLMSG_ERROR {
-					if m.Header.Flags&unix.NLM_F_CAPPED != 0 {
-						// The request payload is capped, just skip the nlmsghdr
-						unreadData = unreadData[syscall.SizeofNlMsghdr:]
-					} else {
-						// Skip the entire request message
-						echoReqH := (*syscall.NlMsghdr)(unsafe.Pointer(&unreadData[0]))
-						unreadData = unreadData[nlmAlignOf(int(echoReqH.Len)):]
-					}
-				}
-
-				if m.Header.Flags&unix.NLM_F_ACK_TLVS != 0 && len(unreadData) > syscall.SizeofNlMsghdr {
-					// Annotate `err` using nlmsgerr attributes.
-					for len(unreadData) >= syscall.SizeofRtAttr {
-						attr := (*syscall.RtAttr)(unsafe.Pointer(&unreadData[0]))
-						attrData := unreadData[syscall.SizeofRtAttr:attr.Len]
-
-						switch attr.Type {
-						case NLMSGERR_ATTR_MSG:
-							err = fmt.Errorf("%w: %s", err, unix.ByteSliceToString(attrData))
-						default:
-							// TODO: handle other NLMSGERR_ATTR types
-						}
-
-						unreadData = unreadData[rtaAlignOf(int(attr.Len)):]
-					}
-				}
-
-				return err
+				break done
 			}
 			if resType != 0 && m.Header.Type != resType {
 				continue
@@ -719,6 +684,55 @@ done:
 		return ErrDumpInterrupted
 	}
 	return nil
+}
+
+// replyError returns the error an NLMSG_DONE or NLMSG_ERROR reply carries,
+// or nil when its errno is zero.
+func replyError(header syscall.NlMsghdr, data []byte) error {
+	native := NativeEndian()
+	errno := int32(native.Uint32(data[0:4]))
+	if errno == 0 {
+		return nil
+	}
+	var err error
+	err = syscall.Errno(-errno)
+
+	unreadData := data[4:]
+
+	if header.Type == unix.NLMSG_ERROR {
+		// The reply echoes the request: its nlmsghdr alone when the
+		// payload is capped, otherwise the entire request message.
+		echoed := syscall.SizeofNlMsghdr
+		if header.Flags&unix.NLM_F_CAPPED == 0 && len(unreadData) >= syscall.SizeofNlMsghdr {
+			echoReqH := (*syscall.NlMsghdr)(unsafe.Pointer(&unreadData[0]))
+			echoed = nlmAlignOf(int(echoReqH.Len))
+		}
+		// Some implementations, such as gVisor, echo only the header
+		// without setting NLM_F_CAPPED; never skip past the reply.
+		unreadData = unreadData[min(echoed, len(unreadData)):]
+	}
+
+	if header.Flags&unix.NLM_F_ACK_TLVS != 0 && len(unreadData) > syscall.SizeofNlMsghdr {
+		// Annotate `err` using nlmsgerr attributes.
+		for len(unreadData) >= syscall.SizeofRtAttr {
+			attr := (*syscall.RtAttr)(unsafe.Pointer(&unreadData[0]))
+			if int(attr.Len) < syscall.SizeofRtAttr || int(attr.Len) > len(unreadData) {
+				break
+			}
+			attrData := unreadData[syscall.SizeofRtAttr:attr.Len]
+
+			switch attr.Type {
+			case NLMSGERR_ATTR_MSG:
+				err = fmt.Errorf("%w: %s", err, unix.ByteSliceToString(attrData))
+			default:
+				// TODO: handle other NLMSGERR_ATTR types
+			}
+
+			unreadData = unreadData[rtaAlignOf(int(attr.Len)):]
+		}
+	}
+
+	return err
 }
 
 func dummyMsgIterFunc(msg []byte) bool {
