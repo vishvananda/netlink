@@ -1801,6 +1801,17 @@ func TestRouteEqual(t *testing.T) {
 		},
 		{
 			LinkIndex: 20,
+			MTU:       1500,
+			Gw:        net.IPv4(1, 1, 1, 1),
+		},
+		{
+			LinkIndex: 20,
+			MTU:       1500,
+			MTULock:   true,
+			Gw:        net.IPv4(1, 1, 1, 1),
+		},
+		{
+			LinkIndex: 20,
 			Dst:       nil,
 			Realm:     29,
 			Gw:        net.IPv4(1, 1, 1, 1),
